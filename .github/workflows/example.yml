@@ -1,0 +1,31 @@
+name: Example
+
+# Builds Examples/ClientLoad and runs it: the RFC-0056 D8 load test, against
+# swift-http-server in the same process. The numbers go in the job log for
+# the gate retrospective.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  client-load:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: Examples
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Swift
+        uses: SwiftyLab/setup-swift@latest
+        with:
+          swift-version: "6.4"
+      - name: Load test
+        run: swift run -c release ClientLoad 64 500
