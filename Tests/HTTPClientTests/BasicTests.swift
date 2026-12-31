@@ -145,7 +145,13 @@ struct BasicTests {
 
     @Test("connect_https_invalid_name and bad URIs fail before any I/O")
     func badURIs() async throws {
-        await #expect(throws: ClientError.httpsNotSupported) { _ = try await Agent().get("https://example.com/") }
+        // Not a DNS name (the last label is all digits) and not an IPv4 address.
+        await #expect {
+            _ = try await Agent().get("https://1.2.3/")
+        } throws: { error in
+            guard case .badURI = error as? ClientError else { return false }
+            return true
+        }
         await #expect {
             _ = try await Agent().get("ftp://example.com/")
         } throws: { error in

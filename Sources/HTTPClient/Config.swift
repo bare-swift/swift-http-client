@@ -3,6 +3,8 @@
 
 import HTTP1
 import Net
+import TLS
+import WebPKIRoots
 
 /// How an ``Agent`` behaves. The defaults are ureq's (RFC-0056 D3).
 public struct Config: Sendable {
@@ -44,6 +46,15 @@ public struct Config: Sendable {
     public var ipFamily: IPFamily = .any
     /// Allow methods that HTTP/1.1 does not define, such as `PROPFIND`. Default `false`.
     public var allowNonStandardMethods = false
+    /// The TLS settings for `https` URIs. The default trusts the Mozilla
+    /// root store (swift-webpki-roots) and offers ALPN `http/1.1`.
+    ///
+    /// The agent always offers `http/1.1` over ALPN, whatever this sets:
+    /// it speaks no other protocol.
+    public var tls: TLS.ClientConfig = Config.defaultTLS
+
+    /// TLS 1.3 against the Mozilla roots, built once.
+    static let defaultTLS = TLS.ClientConfig(trustAnchors: WebPKIRoots.tlsServerRoots)
 
     /// The defaults.
     public init() {}
@@ -102,6 +113,6 @@ public struct Config: Sendable {
 
 /// The package version, sent in the default `User-Agent`.
 public enum HTTPClientVersion {
-    /// `0.1.0`.
-    public static let current = "0.1.0"
+    /// `0.2.0`.
+    public static let current = "0.2.0"
 }

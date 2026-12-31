@@ -13,6 +13,8 @@ import Bytes
 import HTTP
 import HTTP1
 import Net
+import TLS
+import WebPKI
 
 /// An HTTP/1.1 client with a connection pool: the port of ureq's `Agent`.
 ///
@@ -25,7 +27,8 @@ import Net
 /// let text = try await response.body.readString()
 /// ```
 ///
-/// Plain HTTP only: an `https` URI throws ``ClientError/httpsNotSupported``.
+/// `https` URIs run over TLS 1.3 (swift-tls), checked against
+/// ``Config/tls``: by default the Mozilla root store.
 public final class Agent: Sendable {
     /// The configuration the agent was made with.
     public let config: Config
@@ -33,10 +36,15 @@ public final class Agent: Sendable {
     /// The configured default headers, parsed once.
     private let defaults: [(HeaderName, HeaderValue)]
     private let acceptEncoding: HeaderValue?
+    /// ``Config/tls`` with ALPN set to `http/1.1`.
+    private let tls: TLS.ClientConfig
 
     /// An agent with `config`.
     public init(config: Config = Config()) {
         self.config = config
+        var tls = config.tls
+        tls.alpnProtocols = [Array("http/1.1".utf8)]
+        self.tls = tls
         self.pool = Pool(
             maxIdle: max(0, config.maxIdleConnections),
             maxPerHost: max(0, config.maxIdleConnectionsPerHost),
@@ -184,10 +192,12 @@ public final class Agent: Sendable {
         _ request: RequestHead, _ body: RequestBody, _ deadlines: Deadlines, decode: Bool, followRedirects: Bool
     ) async throws(ClientError) -> Outcome {
         guard let scheme = request.uri.scheme else { throw .badURI("\(request.uri): no scheme") }
-        if scheme == .https { throw .httpsNotSupported }
-        guard scheme == .http else { throw .badURI("\(request.uri): scheme \(scheme) is not http") }
+        guard scheme == .http || scheme == .https else {
+            throw .badURI("\(request.uri): scheme \(scheme) is not http or https")
+        }
         guard let host = request.uri.host, !host.isEmpty else { throw .badURI("\(request.uri): no host") }
-        let key = PoolKey(host: asciiLowercased(host), port: request.uri.port ?? 80)
+        let secure = scheme == .https
+        let key = PoolKey(host: asciiLowercased(host), port: request.uri.port ?? (secure ? 443 : 80), secure: secure)
 
         var attempt = 0
         while true {
@@ -213,6 +223,19 @@ public final class Agent: Sendable {
     }
 
     private func connect(_ key: PoolKey, _ deadlines: Deadlines) async throws(ClientError) -> Connection {
+        // The TLS session first, so a host that is no TLS server name fails
+        // before any I/O.
+        var session: TLS.ClientConnection?
+        if key.secure {
+            // SNI and certificate checks use the host without IPv6 brackets.
+            var name = Substring(key.host)
+            if name.hasPrefix("[") && name.hasSuffix("]") { name = name.dropFirst().dropLast() }
+            let serverName: ServerName
+            do { serverName = try ServerName(String(name)) } catch {
+                throw .badURI("\(key.host): not a valid TLS server name")
+            }
+            do { session = try TLS.ClientConnection(config: tls, serverName: serverName) } catch { throw .tls(error) }
+        }
         let family = config.ipFamily
         let resolveDeadline = config.timeouts.deadline(.resolve)
         let addresses = try await run(.resolve, until: resolveDeadline, deadlines) { () throws(NetError) in
@@ -220,14 +243,30 @@ public final class Agent: Sendable {
         }
         var last = ClientError.hostNotFound(key.host)
         for address in addresses {
-            do {
-                let stream = try await run(.connect, until: config.timeouts.deadline(.connect), deadlines) {
+            do throws(ClientError) {
+                let connectDeadline = config.timeouts.deadline(.connect)
+                let stream = try await run(.connect, until: connectDeadline, deadlines) {
                     () throws(NetError) in try await TCPStream.connect(to: address)
                 }
                 if config.noDelay { try? stream.setNoDelay(true) }
-                return Connection(stream: stream, key: key)
+                let conn = Connection(stream: stream, key: key, tls: session)
+                if session != nil {
+                    // The handshake counts against the connect timeout, as in ureq.
+                    do throws(ClientError) {
+                        try await run(.connect, until: connectDeadline, deadlines) { () throws(TransportError) in
+                            try await conn.handshake()
+                        }
+                    } catch {
+                        conn.close()
+                        throw error
+                    }
+                }
+                return conn
             } catch {
                 if case .cancelled = error { throw error }
+                // The server answered and TLS failed: another address of the
+                // same host won't do better.
+                if case .tls = error { throw error }
                 if case .timeout(let phase) = error, phase != .connect { throw error }
                 last = error
             }
@@ -323,7 +362,7 @@ public final class Agent: Sendable {
             if used == 0 {
                 let more: Bool
                 do {
-                    more = try await run(.recvResponse, until: recvDeadline, deadlines) { () throws(NetError) in
+                    more = try await run(.recvResponse, until: recvDeadline, deadlines) { () throws(TransportError) in
                         try await conn.fill()
                     }
                 } catch {
@@ -397,7 +436,7 @@ public final class Agent: Sendable {
             if used == 0 && produced == 0 {
                 let more: Bool
                 do {
-                    more = try await run(.recvBody, until: deadline, deadlines) { () throws(NetError) in
+                    more = try await run(.recvBody, until: deadline, deadlines) { () throws(TransportError) in
                         try await conn.fill()
                     }
                 } catch {
@@ -466,7 +505,7 @@ public final class Agent: Sendable {
     }
 
     private func write(_ conn: Connection, _ bytes: [UInt8], _ phase: TimeoutPhase, _ deadlines: Deadlines) async throws(ClientError) {
-        try await run(phase, until: config.timeouts.deadline(phase), deadlines) { () throws(NetError) in
+        try await run(phase, until: config.timeouts.deadline(phase), deadlines) { () throws(TransportError) in
             try await conn.write(bytes)
         }
     }
@@ -479,7 +518,7 @@ public final class Agent: Sendable {
         func flush(_ output: inout [UInt8]) async throws(ClientError) {
             let bytes = output
             output.removeAll(keepingCapacity: true)
-            try await run(.sendBody, until: deadline, deadlines) { () throws(NetError) in
+            try await run(.sendBody, until: deadline, deadlines) { () throws(TransportError) in
                 try await conn.write(bytes)
             }
         }
@@ -530,7 +569,7 @@ public final class Agent: Sendable {
             }
             if !a.canKeepAwait100 { return true }
             do throws(ClientError) {
-                let more = try await run(.await100, until: deadline, deadlines) { () throws(NetError) in
+                let more = try await run(.await100, until: deadline, deadlines) { () throws(TransportError) in
                     try await conn.fill()
                 }
                 if !more { throw ClientError.connectionClosed }

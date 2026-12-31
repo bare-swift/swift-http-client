@@ -6,7 +6,7 @@ These ureq tests are not ported, because the feature is not in this package (RFC
 
 | ureq test | Why |
 |---|---|
-| `connect_http_google`, `connect_https_google_*`, `connect_https_invalid_name` (the TLS part) | Need the network and TLS. `https` URIs throw `.httpsNotSupported`; `badURIs` checks that |
+| `connect_http_google`, `connect_https_google_*`, `connect_https_invalid_name` | Need the network. `TLSTests` covers the same ground against a local TLS 1.3 server (`Fixtures/tls/server.py`): a good certificate, a wrong name, an untrusted issuer and an expired certificate. `badURIs` checks an invalid server name |
 | `test_send_form_content_type`, JSON and multipart tests | Form, JSON and multipart helpers are left to swift-form-urlencoded, swift-json and swift-multipart |
 | Cookie tests | No cookie jar in 0.1 |
 | `src/proxy.rs`, `unversioned/transport/socks.rs` | No proxies in 0.1 |
