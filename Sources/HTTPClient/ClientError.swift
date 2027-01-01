@@ -3,6 +3,7 @@
 
 import HTTP1
 import Net
+import TLS
 
 /// Every error the client throws (RFC-0056 D6).
 ///
@@ -11,10 +12,13 @@ import Net
 public enum ClientError: Error, Equatable, Sendable, CustomStringConvertible {
     /// The response status was 4xx or 5xx and ``Config/httpStatusAsError`` is on.
     case status(Int)
-    /// The URI could not be parsed, or has no host, or a scheme other than `http`.
+    /// The URI could not be parsed, or has no host, or a scheme other than
+    /// `http` or `https`.
     case badURI(String)
-    /// The URI's scheme is `https`. This client speaks plain HTTP only.
-    case httpsNotSupported
+    /// The TLS connection failed: the handshake, the server's certificate,
+    /// or a record from the server. `TLSError.invalidCertificate`
+    /// says why a certificate was refused.
+    case tls(TLSError)
     /// The host name doesn't resolve.
     case hostNotFound(String)
     /// A socket operation failed.
@@ -42,7 +46,7 @@ public enum ClientError: Error, Equatable, Sendable, CustomStringConvertible {
         switch self {
         case .status(let code): "http status: \(code)"
         case .badURI(let why): "bad uri: \(why)"
-        case .httpsNotSupported: "https is not supported"
+        case .tls(let error): "tls: \(error)"
         case .hostNotFound(let host): "host not found: \(host)"
         case .net(let error): "\(error)"
         case .http(let error): "\(error)"

@@ -195,7 +195,7 @@ public final class ResponseBody: @unchecked Sendable {
             if !all && out.count > start { return false }
             if used == 0 && produced == 0 {
                 let conn = w.conn
-                let more = try await run(.recvBody, until: w.recvBodyDeadline, w.deadlines) { () throws(NetError) in
+                let more = try await run(.recvBody, until: w.recvBodyDeadline, w.deadlines) { () throws(TransportError) in
                     try await conn.fill()
                 }
                 if !more {

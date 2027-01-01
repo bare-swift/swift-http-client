@@ -40,7 +40,7 @@ Timeouts are off by default, as in ureq; set them in ``Config/timeouts``.
 
 ### What it doesn't do
 
-Plain HTTP only: `https` URIs throw ``ClientError/httpsNotSupported``, because there is no Foundation-free TLS. There are no proxies, cookies or middleware in 0.1. See RFC-0056 D5.
+`https` runs over TLS 1.3 from swift-tls. By default it checks certificates against the Mozilla root store; ``Config/tls`` changes that. There is no TLS 1.2, and there are no client certificates, proxies, cookies or middleware. See RFC-0056 D5 and RFC-0060.
 
 ## Topics
 

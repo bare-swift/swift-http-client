@@ -1,13 +1,13 @@
 # swift-http-client
 
-An HTTP/1.1 client for Swift concurrency, with a connection pool, redirects, per-phase timeouts and response decompression. It's a translation of the `Agent` in the Rust [`ureq`](https://crates.io/crates/ureq) crate (3.6.0), running the sans-IO state machine from [swift-http1](https://github.com/bare-swift/swift-http1) over [swift-net](https://github.com/bare-swift/swift-net) sockets. It's Sendable and Foundation-free.
+An HTTP/1.1 client for Swift concurrency, with a connection pool, redirects, per-phase timeouts and response decompression. It's a translation of the `Agent` in the Rust [`ureq`](https://crates.io/crates/ureq) crate (3.6.0), running the sans-IO state machine from [swift-http1](https://github.com/bare-swift/swift-http1) over [swift-net](https://github.com/bare-swift/swift-net) sockets, with `https` over the TLS 1.3 client from [swift-tls](https://github.com/bare-swift/swift-tls). It's Sendable, and its own code is Foundation-free; swift-tls's cryptography comes from swift-crypto, which links Foundation on Linux (RFC-0060 D3).
 
-Part of the [bare-swift](https://github.com/bare-swift) ecosystem. The design is [RFC-0056](https://github.com/bare-swift/bare-swift/blob/main/rfcs/0056-http-client.md).
+Part of the [bare-swift](https://github.com/bare-swift) ecosystem. The design is [RFC-0056](https://github.com/bare-swift/bare-swift/blob/main/rfcs/0056-http-client.md); `https` is [RFC-0060](https://github.com/bare-swift/bare-swift/blob/main/rfcs/0060-tls-client.md) phase 69.
 
 ## Install
 
 ```swift
-.package(url: "https://github.com/bare-swift/swift-http-client.git", from: "0.1.0")
+.package(url: "https://github.com/bare-swift/swift-http-client.git", from: "0.2.0")
 ```
 
 ```swift
@@ -66,19 +66,30 @@ let agent = Agent(config: config)
 
 Timeouts cover phases: `resolve`, `connect`, `sendRequest`, `await100`, `sendBody`, `recvResponse` and `recvBody` (the whole body), plus `perCall` (each request of a redirect chain) and `global` (everything). A timeout throws `ClientError.timeout(phase)`.
 
+### HTTPS
+
+`https` URIs use TLS 1.3 with ALPN `http/1.1`, and check the server's certificate against the Mozilla root store from [swift-webpki-roots](https://github.com/bare-swift/swift-webpki-roots). To trust other roots, or change cipher suites or key exchange groups, set `config.tls`:
+
+```swift
+var config = Config()
+config.tls = TLS.ClientConfig(trustAnchors: [try TrustAnchor(trustedCertificate: caDER)])
+```
+
+A refused certificate throws `ClientError.tls(.invalidCertificate(...))`. The handshake counts against the `connect` timeout. Connections are pooled per scheme, host and port. A body with no length that ends without the server's `close_notify` throws `.tls(.unexpectedEOF)`, because it may have been cut short. This matches rustls.
+
 ### Limits
 
 Everything the server controls is bounded: the response head (64 KiB), `readAll` (10 MiB by default), decompression (decoded under the same limit, so a small gzip or brotli bomb throws `.bodyTooLarge` instead of allocating), and redirects (10).
 
 ### Not supported
 
-- **TLS.** `https` URIs throw `ClientError.httpsNotSupported`. There is no Foundation-free TLS stack yet.
+- TLS 1.2, client certificates and session resumption (swift-tls 0.1 doesn't have them).
 - Proxies, cookies and middleware (not in 0.1).
 - HTTP/2.
 
 ## Errors
 
-One enum, `ClientError`: `status`, `badURI`, `httpsNotSupported`, `hostNotFound`, `net`, `http`, `timeout`, `tooManyRedirects`, `bodyTooLarge`, `decompression`, `connectionClosed`, `cancelled` and `requestBody`. It is not frozen; a `switch` over it needs a `default`.
+One enum, `ClientError`: `status`, `badURI`, `tls`, `hostNotFound`, `net`, `http`, `timeout`, `tooManyRedirects`, `bodyTooLarge`, `decompression`, `connectionClosed`, `cancelled` and `requestBody`. It is not frozen; a `switch` over it needs a `default`.
 
 ## Dependencies
 
@@ -87,6 +98,7 @@ One enum, `ClientError`: `status`, `badURI`, `httpsNotSupported`, `hostNotFound`
 - [swift-http](https://github.com/bare-swift/swift-http) 0.1: request and response types.
 - [swift-content-encoding](https://github.com/bare-swift/swift-content-encoding) 0.12: bounded decompression.
 - [swift-bytes](https://github.com/bare-swift/swift-bytes) 1.0.
+- [swift-tls](https://github.com/bare-swift/swift-tls) 0.1, [swift-webpki](https://github.com/bare-swift/swift-webpki) 0.1 and [swift-webpki-roots](https://github.com/bare-swift/swift-webpki-roots) 0.1: TLS 1.3, certificate checks and the Mozilla roots. swift-tls uses swift-crypto, the one Foundation-linking dependency the project allows (RFC-0060 D3).
 
 ## License
 

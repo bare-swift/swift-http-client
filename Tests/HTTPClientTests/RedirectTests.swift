@@ -164,10 +164,4 @@ struct RedirectTests {
         #expect(try await res.body.readString() == "there")
         #expect(res.uri.port == target.port)
     }
-
-    @Test("a redirect to https throws httpsNotSupported")
-    func toHTTPS() async throws {
-        let server = try TestServer { _, _ in .bytes(response("301 Moved Permanently", headers: ["Location: https://example.com/"])) }
-        await #expect(throws: ClientError.httpsNotSupported) { _ = try await Agent().get(server.url) }
-    }
 }

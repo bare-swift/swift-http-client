@@ -16,7 +16,10 @@ let package = Package(
         .package(url: "https://github.com/bare-swift/swift-http.git", from: "0.1.1"),
         .package(url: "https://github.com/bare-swift/swift-http1.git", from: "0.1.1"),
         .package(url: "https://github.com/bare-swift/swift-net.git", from: "0.4.0"),
-        .package(url: "https://github.com/bare-swift/swift-content-encoding.git", from: "0.12.0")
+        .package(url: "https://github.com/bare-swift/swift-content-encoding.git", from: "0.12.0"),
+        .package(url: "https://github.com/bare-swift/swift-webpki.git", from: "0.1.0"),
+        .package(url: "https://github.com/bare-swift/swift-webpki-roots.git", from: "0.1.0"),
+        .package(url: "https://github.com/bare-swift/swift-tls.git", from: "0.1.0")
     ],
     targets: [
         .target(
@@ -26,15 +29,21 @@ let package = Package(
                 .product(name: "HTTP", package: "swift-http"),
                 .product(name: "HTTP1", package: "swift-http1"),
                 .product(name: "Net", package: "swift-net"),
-                .product(name: "ContentEncoding", package: "swift-content-encoding")
+                .product(name: "ContentEncoding", package: "swift-content-encoding"),
+                .product(name: "WebPKI", package: "swift-webpki"),
+                .product(name: "WebPKIRoots", package: "swift-webpki-roots"),
+                .product(name: "TLS", package: "swift-tls")
             ]
         ),
         .testTarget(
             name: "HTTPClientTests",
             dependencies: [
                 "HTTPClient",
-                .product(name: "ContentEncoding", package: "swift-content-encoding")
-            ]
+                .product(name: "ContentEncoding", package: "swift-content-encoding"),
+                .product(name: "WebPKI", package: "swift-webpki"),
+                .product(name: "TLS", package: "swift-tls")
+            ],
+            exclude: ["Fixtures"]
         )
     ]
 )

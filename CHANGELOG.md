@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `https` URIs over TLS 1.3 from swift-tls 0.1 ([RFC-0060](https://github.com/bare-swift/bare-swift/blob/main/rfcs/0060-tls-client.md) phase 69). Certificates are checked against the Mozilla roots from swift-webpki-roots by default, and against other roots through the new `Config.tls`. ALPN is always `http/1.1`, SNI is sent, and the handshake counts against the `connect` timeout. Connections are pooled per scheme, host and port, and redirects between `http` and `https` are followed.
+- `ClientError.tls(TLSError)`. A body with no length that ends without close_notify throws `.tls(.unexpectedEOF)`.
+- `TLSTests`: 15 tests against a local TLS 1.3 server (`Tests/HTTPClientTests/Fixtures/tls/server.py`, run when python3 has TLS 1.3), plus `scripts/generate-tls-fixtures.py`.
+
+### Removed
+
+- `ClientError.httpsNotSupported`.
+
 ## [0.1.0]  2026-12-26
 
 ### Added
